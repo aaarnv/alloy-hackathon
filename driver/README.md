@@ -176,3 +176,7 @@ Earlier tests on our own weaker policy are kept out of this snapshot.
 
 - Claude Code (Claude Opus 5.5 and Claude Fable 5.2) wrote the code, trained and compared policies, found the pretrained model and drove the browser to test it.
 - OpenAI Codex CLI (GPT-6 Astra) rewrote the scenery of the Three.js view: sky, clouds, terrain, trees, road surface, rails and gantries. Claude checked the result in the browser.
+
+## Hosted copy
+
+The game runs at https://gremlin-guardian-driver.fly.dev/ on one Fly.io machine (Sydney, shared CPU, 1 GB). `Dockerfile` and `fly.toml` build and deploy it: `fly deploy --remote-only --ha=false`. Every visitor joins the same shared game. Breaks saved on the hosted server are lost when the machine restarts. The Isaac Sim panel shows only when the live mirror on Antioch points at that address.

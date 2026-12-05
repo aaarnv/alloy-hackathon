@@ -1,0 +1,5 @@
+.venv
+__pycache__
+antioch_videos
+antioch_cases
+data/old_base
