@@ -461,7 +461,7 @@ function render() {
 renderer.setAnimationLoop(render);
 
 // ---------- input ----------
-const ws = new WebSocket(`ws://${location.host}/ws`);
+const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
 const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify({ player: $("name").value || "player", ...o }));
 let cost = { cone: 30, brake: 45, cutin: 60 }, energy = 0, energyMax = 100;
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

@@ -48,6 +48,7 @@ uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python highway-env stable-b
 - `common.py`: one env config for training, play and replay.
 - `train_vec.py`: our own DQN / PPO training. Our 30 to 40 minute runs drove worse than the downloaded model, so the demo does not use them.
 - `export_antioch.py`, `antioch_core.py`, `antioch_scenario.py`, `antioch_cases/`: the Antioch mapping (see below).
+- `antioch_live.py`: the live Isaac Sim mirror of the game.
 - `replay.py`: crash rate of any model on all saved breaks, or in clean traffic with `--clean N`.
 
 ## Antioch: the same episodes, 1:1, as scenario cases
@@ -57,6 +58,17 @@ The Three.js page is the game. The data it produces is meant for simulation labs
 - `export_antioch.py` turns `data/` into `antioch_cases/cases.json` (seed, attacks with sim steps, the full action log, what the live game observed) and `antioch_cases/policy_*.npz` (the DQN weights as plain numpy).
 - `antioch_core.py` reruns an episode exactly: the same highway-env physics, seed, attacks, and policy weights. It needs no Isaac and no stable-baselines3, so it runs on a laptop and inside the Antioch image.
 - `antioch_scenario.py` is the Antioch scenario `driver_replay`. It declares one case per break or rescue with typed parameters (`case`, `mode`). Each step it poses every car and cone as a USD prim in Isaac Sim, and logs vehicle boxes, ego speed and lane to Rerun telemetry. Each run saves a video, `states.jsonl.gz` (every vehicle pose per 0.05 s step), results, and two checks.
+
+### Live mirror
+
+`antioch_live.py` shows the game live in Isaac Sim. It runs in the Antioch session, reads the game's own 20 Hz WebSocket, and poses one prim per car and cone. Watch it in Antioch Mission Control next to the game page. The game server stays the only physics. The cloud reaches the game through a public tunnel:
+
+```bash
+cloudflared tunnel --url http://localhost:8790          # prints https://<name>.trycloudflare.com
+uv run antioch service exec --stream -- python driver/antioch_live.py wss://<name>.trycloudflare.com/ws
+```
+
+The mirror started and streamed without errors. We did not check its picture frame by frame against the game. It is a view only: it saves no data.
 
 Two modes per case:
 
