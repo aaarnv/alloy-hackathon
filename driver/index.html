@@ -97,6 +97,9 @@
   @keyframes toast { 0% { opacity:0; transform:translateY(6px); } 6% { opacity:1; transform:none; } 80% { opacity:1; } 100% { opacity:0; } }
   #help { font-size:13px; color:var(--ink); text-shadow:0 1px 8px #000; } 
   #links { display:flex; gap:14px; font-size:12.5px; white-space:nowrap; } #links button { all:unset; cursor:pointer; color:var(--ink); font-weight:600; } #links button:hover { text-decoration:underline; text-underline-offset:3px; }
+  #again { align-self:flex-start; padding:8px 14px; border-radius:9px; font-weight:600; color:#0e1013; background:#eceef1; cursor:pointer; }
+  main.replay #dock, main.replay #score, main.replay #who, main.replay #links, main.replay #note, main.replay #toasts, main.replay #isaac { display:none !important; }
+  main.replay > canvas { pointer-events:none; }
   #note { font-size:11px; color:var(--dim); line-height:1.4; }
 
   aside { position:fixed; top:0; right:0; bottom:0; width:min(400px,92vw); background:var(--panel); padding:28px; overflow:auto; transform:translateX(102%); transition:transform .4s var(--ease); box-shadow:-30px 0 80px #0009; user-select:text; z-index:5; }
@@ -139,6 +142,7 @@
   <div class="ui" id="left">
     <div id="toasts"></div>
     <div id="help"></div>
+    <button id="again" hidden onclick="location.reload()">Play again</button>
     <div id="links"><button id="info">How it works</button><button id="restart">Restart (R)</button><button id="mute">Sound on (M)</button><button id="swap" hidden>Swap views (V)</button></div>
     <div id="note">Real: the learned policy and the highway-env physics. Scripted: the three attacks. Decoration: the car model, scenery and sound.</div>
   </div>
@@ -762,8 +766,11 @@ function render() {
 renderer.setAnimationLoop(render);
 
 // ---------- input ----------
-const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
-const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify({ player: $("name").value || "player", ...o }));
+const REPLAY = new URLSearchParams(location.search).get("replay");  // ?replay=<n> plays saved case n with no controls
+if (REPLAY !== null) stage.classList.add("replay");
+const tellParent = (step, end_step, ended) => { if (REPLAY !== null && parent !== window) parent.postMessage({ gg: "car_replay", step, end_step, ended }, "*"); };
+const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws${REPLAY !== null ? `?replay=${encodeURIComponent(REPLAY)}` : ""}`);
+const send = (o) => REPLAY === null && ws.readyState === 1 && ws.send(JSON.stringify({ player: $("name").value || "player", ...o }));
 let cost = { cone: 30, brake: 45, cutin: 60 }, energy = 0, energyMax = 100;
 const KINDS = ["cone", "brake", "cutin", "works", "stall", "tyre", "wrongway", "surprise", "trex"];
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -864,6 +871,7 @@ ws.onmessage = (e) => {
     $("mode").textContent = g ? "You are driving" : "The policy is driving"; drawSee(m);
     $("take").innerHTML = g ? "<span>Hand back</span><kbd>H</kbd>" : "<span>Take over</span><kbd>T</kbd>"; $("take").className = g ? "back" : "";
     $("help").textContent = g ? "You have the wheel. Survive to the end of the run to save the rescue." : "Click the road ahead to drop a cone, or use an attack below.";
+    if (REPLAY !== null) { $("help").textContent = `Replay of saved test ${+REPLAY + 1}`; if (m.step % 4 === 0) tellParent(m.step, m.end_step, false); }
     $("meta").textContent = `Run ${m.episode} · ${(m.step / m.hz).toFixed(1)} of ${(m.max / m.hz).toFixed(0)} s`;
     $("time").firstElementChild.style.width = `${(100 * m.step) / m.max}%`;
     $("kmh").textContent = m.speed; $("act").textContent = PRETTY[m.action]; $("thr").textContent = m.threats;
@@ -878,6 +886,7 @@ ws.onmessage = (e) => {
   if (m.type === "attack") tone(m.attack === "cone" ? 300 : 160, 0.18, "sawtooth", 0.1, m.attack === "cone" ? 120 : 70);
   if (m.type === "denied") { tone(110, 0.12, "square", 0.08); const en = $("energy"); en.classList.add("no"); setTimeout(() => en.classList.remove("no"), 160); if (m.why) banner("No car close enough ahead to brake-check"); }
   if (m.type === "verdict") verdict(m.result, m.attack);
+  if (m.type === "replay_end") { tellParent(m.step ?? 0, m.end_step ?? 0, true); $("again").hidden = false; if (m.error) $("help").textContent = `Saved test ${+REPLAY + 1} does not exist`; }
   if (m.type === "event") { feed(m.text, m.cls || ""); toast(m.text); }
   if (m.type === "result" && m.text) { banner(m.text); feed(`run ${m.episode}: ${m.text}`, m.cls); }
 };
