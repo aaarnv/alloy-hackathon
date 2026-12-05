@@ -171,4 +171,4 @@ Earlier tests on our own weaker policy are kept out of this snapshot.
 ## AI tools used
 
 - Claude Code (Claude Opus 5.5 and Claude Fable 5.2) wrote the code, trained and compared policies, found the pretrained model and drove the browser to test it.
-- No other AI tools.
+- OpenAI Codex CLI (GPT-6 Astra) rewrote the scenery of the Three.js view: sky, clouds, terrain, trees, road surface, rails and gantries. Claude checked the result in the browser.
