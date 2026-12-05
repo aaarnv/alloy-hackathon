@@ -3,4 +3,5 @@ __pycache__/
 models/*
 !models/hf_dqn_1hz.zip
 !models/hf_dqn_1hz.json
-data/
+data/old_base/
+data/breaks_dqn_base_old.jsonl
