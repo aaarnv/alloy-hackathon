@@ -16,6 +16,8 @@
   .ui > * { pointer-events:auto; }
   #vig { inset:0; background:linear-gradient(180deg,#07080ab0 0%,#07080a00 22%,#07080a00 68%,#07080ac4 100%); }
   #vig, #slow, #flash, #fx { pointer-events:none; }
+  main > canvas { transition:filter .5s var(--ease); } main.slow > canvas { filter:grayscale(.92) contrast(1.2) brightness(.8); }
+  #band { left:0; right:0; top:calc(32% - 34px); height:0; background:#07080ad9; transition:height .25s var(--ease); pointer-events:none; } main.slow #band { height:170px; }
   #slow { inset:0; background:#1a0a04; opacity:0; transition:opacity .25s; mix-blend-mode:multiply; }
   main.slow #slow { opacity:.45; }
   #flash { inset:0; background:#fff; opacity:0; }
@@ -47,7 +49,8 @@
   #score span { font-size:11.5px; color:var(--dim); }
   #score .g b { color:var(--hot); } #score .p b { color:var(--ok); } #score .d b { color:var(--blue); }
 
-  #verdict { left:0; right:0; top:32%; text-align:center; font-size:clamp(44px,6vw,76px); font-weight:700; letter-spacing:-.03em; line-height:1; opacity:0; text-shadow:0 4px 40px #000c; }
+  #verdict, #banner { position:absolute; pointer-events:none; }
+  #verdict { left:0; right:0; top:32%; text-align:center; font-size:clamp(52px,7.5vw,104px); font-weight:700; letter-spacing:.02em; line-height:1; opacity:0; text-shadow:0 4px 40px #000c; }
   #verdict small { display:block; font-size:16px; font-weight:500; letter-spacing:0; margin-top:12px; color:var(--ink); opacity:.9; }
   #verdict.show { animation:pop 1.9s var(--ease) both; }
   @keyframes pop { 0% { opacity:0; transform:scale(1.35); } 12% { opacity:1; transform:scale(1); } 75% { opacity:1; } 100% { opacity:0; transform:translateY(-10px); } }
@@ -60,9 +63,9 @@
   #energy { height:6px; background:#ffffff1c; border-radius:3px; overflow:hidden; }
   #energy i { display:block; height:100%; width:0; background:var(--hot); border-radius:3px; transition:width .12s linear; }
   #energy.no i { background:#fff; }
-  .atk { display:flex; gap:6px; }
+  .atk { display:grid; grid-template-columns:repeat(4,auto); gap:5px; }
   button { font:inherit; border:0; cursor:pointer; color:inherit; }
-  .atk button { padding:8px 12px; border-radius:9px; background:#ffffff12; text-align:left; font-weight:600; font-size:13px; line-height:1.2; transition:background .2s, opacity .2s, transform .12s var(--ease); }
+  .atk button { padding:6px 10px; white-space:nowrap; border-radius:9px; background:#ffffff12; text-align:left; font-weight:600; font-size:13px; line-height:1.2; transition:background .2s, opacity .2s, transform .12s var(--ease); }
   .atk button:hover { background:#ff6a3d38; } .atk button:active { transform:scale(.97); }
   .atk button small { display:block; font-weight:500; font-size:11px; color:var(--dim); }
   .atk button.off { opacity:.35; cursor:default; } .atk button.off:hover { background:#ffffff12; }
@@ -123,6 +126,7 @@
     <div class="p" id="sp"><b>0</b><span>driver dodges</span></div>
     <div class="d" id="sd"><b>0</b><span>guardian saves</span></div>
   </div>
+  <div class="ui" id="band"></div>
   <div class="ui" id="verdict"></div>
   <div class="ui" id="banner"></div>
   <div class="ui" id="left">
@@ -134,9 +138,14 @@
   <div class="ui" id="dock">
     <div id="power"><span>Gremlin energy</span><div id="energy"><i></i></div></div>
     <div class="atk">
-      <button id="cone">Cone<small id="c-cone"></small></button>
-      <button id="brake">Brake check <kbd>B</kbd><small id="c-brake"></small></button>
-      <button id="cutin">Cut in <kbd>C</kbd><small id="c-cutin"></small></button>
+      <button id="cone">Cone <kbd>1</kbd><small id="c-cone"></small></button>
+      <button id="brake">Brake check <kbd>2</kbd><small id="c-brake"></small></button>
+      <button id="cutin">Cut in <kbd>3</kbd><small id="c-cutin"></small></button>
+      <button id="works">Roadworks <kbd>4</kbd><small id="c-works"></small></button>
+      <button id="stall">Stalled car <kbd>5</kbd><small id="c-stall"></small></button>
+      <button id="tyre">Loose tyre <kbd>6</kbd><small id="c-tyre"></small></button>
+      <button id="wrongway">Wrong way <kbd>7</kbd><small id="c-wrongway"></small></button>
+      <button id="surprise">Surprise <kbd>8</kbd><small id="c-surprise"></small></button>
     </div>
     <button id="take"><span>Take over</span><kbd>T</kbd></button>
   </div>
@@ -161,7 +170,7 @@
   <h3>What the policy sees</h3>
   <p>The policy does not see the picture. It sees its own car and the 4 nearest objects, each as a position and a speed. The small map shows those in solid colour. Cars drawn as outlines exist in the sim, but the policy cannot see them. The bars show how much the policy values each of its 5 actions.</p>
   <h3>Verdicts</h3>
-  <p>Broken: the policy crashed. Dodged: the policy still drives 5 s after the attack. Saved: a guardian drove through it. Wrecked: the guardian crashed.</p>
+  <p>Wasted: the car crashed. With the policy at the wheel, the gremlin scores and the break saves as a test. Dodged: the policy still drives 5 s after the attack. Saved: a guardian drove through it.</p>
   <h3>This session</h3>
   <div id="stats"></div>
   <h3>Recent runs</h3>
@@ -171,6 +180,14 @@
 </aside>
 <script type="module">
 import * as THREE from "three";
+// The road only looks curved. The sim road is straight. Every vertex is shifted sideways and up by a function of its x,
+// in the shaders, so the picture bends while every sim coordinate stays as the sim reports it.
+const BEND = "float roadC(float x){return 24.0*sin(x/150.0)+6.0*sin(x/70.0+1.3);} float roadH(float x){return 5.0*sin(x/120.0)+2.0*sin(x/55.0+2.0);}\n";
+const roadC = (x) => 24 * Math.sin(x / 150) + 6 * Math.sin(x / 70 + 1.3), roadH = (x) => 5 * Math.sin(x / 120) + 2 * Math.sin(x / 55 + 2);
+THREE.ShaderChunk.common = BEND + THREE.ShaderChunk.common;
+THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex.replace("mvPosition = modelViewMatrix * mvPosition;", "vec4 bendW = modelMatrix * mvPosition; bendW.z += roadC(bendW.x); bendW.y += roadH(bendW.x); mvPosition = viewMatrix * bendW;");
+THREE.ShaderChunk.worldpos_vertex = THREE.ShaderChunk.worldpos_vertex.replace("worldPosition = modelMatrix * worldPosition;", "worldPosition = modelMatrix * worldPosition; worldPosition.z += roadC(worldPosition.x); worldPosition.y += roadH(worldPosition.x);");
+THREE.Frustum.prototype.intersectsObject = () => true; THREE.Frustum.prototype.intersectsSprite = () => true;
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
@@ -274,7 +291,7 @@ const asphaltRelief = canvasMap(256, 256, (g, w, h) => {
   const im = g.createImageData(w, h);
   for (let i = 0; i < w * h; i++) { const v = 140 + hash(i * 13) * 95; im.data.set([v, v, v, 255], i * 4); } g.putImageData(im, 0, 0);
 }, false); asphaltRelief.repeat.set(ROAD_LEN / 3, ROAD_W / 3);
-const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_LEN, ROAD_W), new THREE.MeshStandardMaterial({ map: roadTex, bumpMap: asphaltRelief, bumpScale: 0.018, roughnessMap: asphaltRelief, roughness: 0.92, metalness: 0.02 }));
+const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_LEN, ROAD_W, 330, 2), new THREE.MeshStandardMaterial({ map: roadTex, bumpMap: asphaltRelief, bumpScale: 0.018, roughnessMap: asphaltRelief, roughness: 0.92, metalness: 0.02 }));
 road.rotation.x = -Math.PI / 2; road.receiveShadow = true; road.position.set(0, 0.01, CENTER); scene.add(road);
 function groundTexture() {
   return canvasMap(512, 512, (g, w, h) => {
@@ -312,7 +329,7 @@ function updateTerrain(x) {
 }
 const shoulderTex = groundTexture(); shoulderTex.repeat.set(ROAD_LEN / 6, 1);
 const shoulderMat = new THREE.MeshStandardMaterial({ map: shoulderTex, color: 0x9e9481, roughness: 1 });
-const shoulders = [-1, 1].map((s) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_LEN, 3), shoulderMat); m.rotation.x = -Math.PI / 2; m.position.set(0, 0.005, CENTER + s * (ROAD_W / 2 + 1.5)); m.receiveShadow = true; scene.add(m); return m; });
+const shoulders = [-1, 1].map((s) => { const m = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_LEN, 3, 330, 1), shoulderMat); m.rotation.x = -Math.PI / 2; m.position.set(0, 0.005, CENTER + s * (ROAD_W / 2 + 1.5)); m.receiveShadow = true; scene.add(m); return m; });
 
 // ---------- roadside: deterministic world cells, recycled beyond the fog ----------
 const SPAN = 1320, POST_GAP = 4, LAMP_GAP = 96, TREE_GAP = 18, RAIL_Z = ROAD_W / 2 + 3.1;
@@ -513,12 +530,21 @@ function makeModelCar(mat, id, role) {
   const wheels = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"].map((n) => m.getObjectByName(n));
   const tail = tailMat();
   for (const z of [-1, 1]) { const t = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.07, 0.34), tail); t.position.set(-2.24 * s, 0.78 * s, z * 0.62 * s); body.add(t); }
-  if (role === 2) { const g = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.5), glowMat); g.rotation.x = -Math.PI / 2; g.position.y = 0.05; car.add(g); }
+  if (role >= 2) { const g = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.5), glowMat); g.rotation.x = -Math.PI / 2; g.position.y = 0.05; car.add(g); }
   Object.assign(car.userData, { body, wheels, tail, role, roll: 0, pitch: 0, spin: "x", r: 0.33 });
   scene.add(car); return car;
 }
 const MODEL_YAW = -Math.PI / 2;
+function makeTyre(role) {
+  const car = new THREE.Group(), body = new THREE.Group(); car.add(body);
+  const t = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.3, 14, 28), tyre), r = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.3, 16).rotateX(Math.PI / 2), rim);
+  t.castShadow = true; const w = new THREE.Group(); w.add(t, r); w.position.y = 0.92; body.add(w);
+  for (let i = 0; i < 5; i++) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.5, 0.32), trim); b.rotation.z = i * Math.PI / 2.5; w.add(b); }
+  Object.assign(car.userData, { body, wheels: [w], tail: tailMat(), role, roll: 0, pitch: 0, spin: null });
+  scene.add(car); return car;
+}
 function makeCar(mat, id, role) {
+  if (role === 4) return makeTyre(role);
   if (carModel) return makeModelCar(mat, id, role);
   const kind = role === 0 ? "sedan" : ["sedan", "suv", "hatch", "sedan", "suv"][id % 5], p = PROFILES[kind];
   const car = new THREE.Group(), body = new THREE.Group(); car.add(body);
@@ -540,7 +566,7 @@ function makeCar(mat, id, role) {
     const s1 = new THREE.Mesh(spokeGeo, trim), s2 = new THREE.Mesh(spokeGeo, trim); s2.rotation.z = Math.PI / 2; w.add(s1, s2);
     car.add(w); wheels.push(w);
   }
-  if (role === 2) { const g = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.5), glowMat); g.rotation.x = -Math.PI / 2; g.position.y = 0.05; car.add(g); }
+  if (role >= 2) { const g = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.5), glowMat); g.rotation.x = -Math.PI / 2; g.position.y = 0.05; car.add(g); }
   if (role === 0) { const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.02, 0.34), new THREE.MeshBasicMaterial({ color: 0xffffff })); stripe.position.set(-0.3, 1.47, 0); body.add(stripe); }
   Object.assign(car.userData, { body, wheels, tail, role, roll: 0, pitch: 0 });
   scene.add(car); return car;
@@ -549,7 +575,7 @@ const cars = new Map();
 function carFor(id, role) {
   let c = cars.get(id);
   if (c && c.userData.role !== role) { scene.remove(c); c = null; }
-  if (!c) { c = makeCar(role === 0 ? EGO : role === 2 ? GREM : PAL[(id * 7) % PAL.length], id, role); cars.set(id, c); }
+  if (!c) { c = makeCar(role === 0 ? EGO : role >= 2 ? GREM : PAL[(id * 7) % PAL.length], id, role); cars.set(id, c); }
   return c;
 }
 // ---------- cones ----------
@@ -567,7 +593,7 @@ const ghostMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: tru
 const ghost = buildCone([ghostMat, ghostMat]); ghost.visible = false;
 const ring = new THREE.Mesh(new THREE.RingGeometry(0.75, 1.0, 40), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.6, 0.15), transparent: true, opacity: 0.9, depthWrite: false }));
 ring.rotation.x = -Math.PI / 2; ring.position.y = 0.04; ghost.add(ring);
-const laneBand = new THREE.Mesh(new THREE.PlaneGeometry(60, LANE_W - 0.4), new THREE.MeshBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.1, depthWrite: false }));
+const laneBand = new THREE.Mesh(new THREE.PlaneGeometry(60, LANE_W - 0.4, 12, 1), new THREE.MeshBasicMaterial({ color: 0xff5a2a, transparent: true, opacity: 0.1, depthWrite: false }));
 laneBand.rotation.x = -Math.PI / 2; laneBand.visible = false; scene.add(laneBand);
 
 // ---------- particles: sparks and smoke ----------
@@ -577,7 +603,7 @@ const pGeo = new THREE.BufferGeometry();
 pGeo.setAttribute("position", new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute("color", new THREE.BufferAttribute(pCol, 3)); pGeo.setAttribute("size", new THREE.BufferAttribute(pSize, 1));
 const particles = new THREE.Points(pGeo, new THREE.ShaderMaterial({
   transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, vertexColors: true,
-  vertexShader: "attribute float size; varying vec3 c; void main(){ c = color; vec4 mv = modelViewMatrix * vec4(position,1.0); gl_PointSize = size * 300.0 / -mv.z; gl_Position = projectionMatrix * mv; }",
+  vertexShader: BEND + "attribute float size; varying vec3 c; void main(){ c = color; vec4 bw = modelMatrix * vec4(position,1.0); bw.z += roadC(bw.x); bw.y += roadH(bw.x); vec4 mv = viewMatrix * bw; gl_PointSize = size * 300.0 / -mv.z; gl_Position = projectionMatrix * mv; }",
   fragmentShader: "varying vec3 c; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(c * (1.0 - d * 2.0), 1.0); }",
 }));
 particles.frustumCulled = false; scene.add(particles);
@@ -626,6 +652,17 @@ function tone(freq, dur, type = "sine", vol = 0.12, slide = 0) {
   g.gain.setValueAtTime(vol, ctx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
   o.connect(g); g.connect(master); o.start(); o.stop(ctx.currentTime + dur);
 }
+function noise(dur, type, f0, f1, vol, q = 1) {
+  if (!audio || muted) return; const c = audio.ctx, n = c.sampleRate * dur, buf = c.createBuffer(1, n, c.sampleRate), d = buf.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  const src = c.createBufferSource(), f = c.createBiquadFilter(), g = c.createGain(); src.buffer = buf; f.type = type; f.Q.value = q;
+  f.frequency.setValueAtTime(f0, c.currentTime); f.frequency.exponentialRampToValueAtTime(f1, c.currentTime + dur);
+  g.gain.setValueAtTime(vol, c.currentTime); g.gain.exponentialRampToValueAtTime(0.001, c.currentTime + dur);
+  src.connect(f).connect(g).connect(c.destination); src.start();
+}
+const screech = () => noise(0.55, "bandpass", 2600, 1500, 0.22, 9);  // tyres
+const whoosh = () => noise(0.45, "bandpass", 300, 1800, 0.12, 1.5);  // an attack arrives
+function sting() { [196, 155.6, 110].forEach((f, i) => setTimeout(() => tone(f, 0.7, "sawtooth", 0.1, -f * 0.12), i * 190)); }  // falling three-note sting
 function crashSound() {
   if (!audio || muted) return; const { ctx, master } = audio, len = ctx.sampleRate * 0.9, buf = ctx.createBuffer(1, len, ctx.sampleRate), d = buf.getChannelData(0);
   for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
@@ -651,10 +688,10 @@ function render() {
       const x = p[1] + (c[1] - p[1]) * k, y = p[2] + (c[2] - p[2]) * k, h = p[3] + (c[3] - p[3]) * k;
       car.position.set(x, 0, y); car.rotation.y = -h;
       const accel = (c[6] - p[6]) * 20;
-      ud.roll += ((c[5] ? 0.16 : -h * 0.4) - ud.roll) * 0.15; ud.pitch += ((c[5] ? 0.1 : THREE.MathUtils.clamp(-accel * 0.012, -0.05, 0.06)) - ud.pitch) * 0.12;
+      ud.roll += ((c[5] ? 0.16 : ud.role >= 4 ? 0 : -h * 0.4) - ud.roll) * 0.15; ud.pitch += ((c[5] ? 0.1 : THREE.MathUtils.clamp(-accel * 0.012, -0.05, 0.06)) - ud.pitch) * 0.12;
       ud.body.rotation.x = ud.roll; ud.body.rotation.z = ud.pitch;
       for (const w of ud.wheels) { if (ud.spin) w.rotation.x -= c[6] * dt / ud.r; else w.rotation.z -= c[6] * dt / 0.36; }
-      ud.tail.color.setRGB(accel < -1.2 || c[6] < 1 ? 5.0 : 1.2, 0.08, 0.04);
+      if (ud.role === 3) { const on = Math.floor(now / 350) % 2; ud.tail.color.setRGB(on ? 6 : 0.4, on ? 2.6 : 0.15, 0.02); } else ud.tail.color.setRGB(accel < -1.2 || c[6] < 1 ? 5.0 : 1.2, 0.08, 0.04);
       seen.add(c[0]);
       if (c[4] === 0) { egoPos.set(x, 0, y); egoSpeed = c[6]; }
       if (c[5] && Math.random() < 0.5) emit(x, 0.9, y, 1, 1);
@@ -679,14 +716,15 @@ function render() {
   camLook.x += (look.x - camLook.x) * (slowMo ? 0.08 : 1); camLook.y += (look.y - camLook.y) * e; camLook.z += (look.z - camLook.z) * e;
   shake *= 0.9; const bob = Math.sin(now * 0.021) * 0.012 * egoSpeed / 30;
   camera.position.set(camPos.x + (Math.random() - .5) * shake, camPos.y + bob + (Math.random() - .5) * shake, camPos.z + (Math.random() - .5) * shake);
-  camera.lookAt(camLook);
+  camera.position.z += roadC(camera.position.x); camera.position.y += roadH(camera.position.x);
+  camera.lookAt(camLook.x, camLook.y + roadH(camLook.x), camLook.z + roadC(camLook.x));
   const fov = 56 + egoSpeed * 0.34; if (Math.abs(camera.fov - fov) > 0.05) { camera.fov += (fov - camera.fov) * 0.05; camera.updateProjectionMatrix(); }
   const sx = Math.floor(egoPos.x / TILE) * TILE;
   road.position.x = sx + ROAD_LEN / 2 - 240; shoulders.forEach((s) => s.position.x = road.position.x);
   updateTerrain(egoPos.x);
   sky.position.set(egoPos.x, 0, 0); hills.position.set(egoPos.x, 0, 0);
   fill.position.set(egoPos.x - 40, 30, CENTER + 20); fill.target.position.set(egoPos.x, 0, CENTER);
-  sun.target.position.set(egoPos.x + 20, 0, CENTER); sun.position.copy(sun.target.position).addScaledVector(sunDir, 180);
+  sun.target.position.set(egoPos.x + 20, roadH(egoPos.x), CENTER + roadC(egoPos.x)); sun.position.copy(sun.target.position).addScaledVector(sunDir, 180);
   if (Math.abs(sx - (placeScenery.last ?? -1e9)) >= TILE * 2) { placeScenery(sx); placeScenery.last = sx; }
   stepParticles(dt * (slowMo ? 0.35 : 1));
   ring.scale.setScalar(1 + Math.sin(now * 0.008) * 0.12);
@@ -699,12 +737,15 @@ renderer.setAnimationLoop(render);
 const ws = new WebSocket(`${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/ws`);
 const send = (o) => ws.readyState === 1 && ws.send(JSON.stringify({ player: $("name").value || "player", ...o }));
 let cost = { cone: 30, brake: 45, cutin: 60 }, energy = 0, energyMax = 100;
+const KINDS = ["cone", "brake", "cutin", "works", "stall", "tyre", "wrongway", "surprise"];
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), hit = new THREE.Vector3(), ground = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 function roadPoint(e) {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, camera);
-  if (!ray.ray.intersectPlane(ground, hit)) return null;
+  ground.constant = -roadH(egoPos.x + 40);
+  for (let i = 0; i < 3; i++) { if (!ray.ray.intersectPlane(ground, hit)) return null; ground.constant = -roadH(hit.x); }
+  hit.z -= roadC(hit.x); hit.y = 0;
   return hit.z > -LANE_W / 2 && hit.z < (LANES - 0.5) * LANE_W && hit.x > egoPos.x + 8 && hit.x < egoPos.x + 160 ? hit : null;
 }
 const el = renderer.domElement;
@@ -716,8 +757,7 @@ el.addEventListener("pointermove", (e) => {
 });
 el.addEventListener("pointerleave", () => ghost.visible = laneBand.visible = false);
 el.addEventListener("pointerdown", (e) => { if (e.button !== 0) return; const p = roadPoint(e); if (p) send({ type: "attack", attack: "cone", x: p.x, y: p.z }); });
-$("brake").onclick = () => send({ type: "attack", attack: "brake" });
-$("cutin").onclick = () => send({ type: "attack", attack: "cutin" });
+for (const k of KINDS.slice(1)) $(k).onclick = () => send({ type: "attack", attack: k });
 $("cone").onclick = () => send({ type: "attack", attack: "cone", x: egoPos.x + 45, y: egoPos.z });
 $("take").onclick = () => send({ type: mode === "GUARDIAN" ? "handback" : "takeover" });
 $("restart").onclick = () => send({ type: "restart" });
@@ -732,6 +772,7 @@ addEventListener("keydown", (e) => {
   if (k === "h") send({ type: "handback" });
   if (k === "b") send({ type: "attack", attack: "brake" });
   if (k === "c") send({ type: "attack", attack: "cutin" });
+  if (k >= "1" && k <= "8") $(KINDS[+k - 1]).click();
   if (k === "r") send({ type: "restart" });
   if (k === "m") setMute();
   if (STEER[k]) { e.preventDefault(); if (mode !== "GUARDIAN") send({ type: "takeover" }); send({ type: "steer", action: STEER[k] }); tone(520, 0.05, "square", 0.04); }
@@ -742,8 +783,8 @@ function feed(text, cls = "") { const d = document.createElement("div"); d.class
 let bannerTimer;
 function toast(text, cls = "") { const d = document.createElement("div"); d.className = cls; d.textContent = text; $("toasts").prepend(d); setTimeout(() => d.remove(), 7000); while ($("toasts").children.length > 4) $("toasts").lastChild.remove(); }
 function banner(text) { $("banner").textContent = text; $("banner").className = "show"; clearTimeout(bannerTimer); bannerTimer = setTimeout(() => $("banner").className = "", 2600); }
-const VERDICT = { dodged: ["DODGED", "the driver survived the"], broken: ["BROKEN", "the driver crashed on the"], saved: ["SAVED", "the guardian survived the"], wrecked: ["WRECKED", "the guardian crashed on the"] };
-const ATTACK_NAME = { cone: "cone", brake: "brake check", cutin: "cut-in" };
+const VERDICT = { dodged: ["DODGED", "the driver survived the"], broken: ["WASTED", "the driver crashed on the"], saved: ["SAVED", "the guardian survived the"], wrecked: ["WASTED", "the guardian crashed on the"] };
+const ATTACK_NAME = { cone: "cone", brake: "brake check", cutin: "cut-in", works: "roadworks", stall: "stalled car", tyre: "loose tyre", wrongway: "wrong-way driver" };
 function verdict(result, attack) {
   const v = $("verdict"), [word, line] = VERDICT[result];
   v.innerHTML = `${word}<small>${line} ${ATTACK_NAME[attack]}</small>`; v.className = ""; void v.offsetWidth; v.className = `show ${result}`;
@@ -796,12 +837,13 @@ ws.onmessage = (e) => {
     $("time").firstElementChild.style.width = `${(100 * m.step) / m.max}%`;
     $("kmh").textContent = m.speed; $("act").textContent = PRETTY[m.action]; $("thr").textContent = m.threats;
     energy = m.energy; $("energy").firstElementChild.style.width = `${(100 * energy) / energyMax}%`;
-    for (const k of ["cone", "brake", "cutin"]) $(k).classList.toggle("off", energy < cost[k]);
+    for (const k of KINDS) $(k).classList.toggle("off", energy < cost[k]);
     for (const k in lastScore) if (m.score[k] !== lastScore[k]) { const d = $(scoreEl[k]); d.firstElementChild.textContent = m.score[k]; if (m.score[k] > lastScore[k]) { d.classList.remove("bump"); void d.offsetWidth; d.classList.add("bump"); } lastScore[k] = m.score[k]; }
     const s = m.stats;
     $("stats").innerHTML = `<div><b>${s.runs}</b>runs</div><div><b>${s.clean + s.recovered}</b>runs survived</div><div><b>${s.breaks_saved}</b>breaks saved as tests</div><div><b>${s.rescues}</b>rescues saved as demos</div>`;
   }
-  if (m.type === "crash") { shake = 1.4; emit(m.x + 1.5, 0.7, m.y, 0, 90); emit(m.x, 0.8, m.y, 1, 26); crashSound(); const f = $("flash"); f.style.transition = "none"; f.style.opacity = 0.6; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
+  if (m.type === "crash") { screech(); setTimeout(sting, 260); shake = 1.4; emit(m.x + 1.5, 0.7, m.y, 0, 90); emit(m.x, 0.8, m.y, 1, 26); crashSound(); const f = $("flash"); f.style.transition = "none"; f.style.opacity = 0.6; requestAnimationFrame(() => { f.style.transition = "opacity .5s"; f.style.opacity = 0; }); }
+  if (m.type === "attack") whoosh();
   if (m.type === "attack") tone(m.attack === "cone" ? 300 : 160, 0.18, "sawtooth", 0.1, m.attack === "cone" ? 120 : 70);
   if (m.type === "denied") { tone(110, 0.12, "square", 0.08); const en = $("energy"); en.classList.add("no"); setTimeout(() => en.classList.remove("no"), 160); if (m.why) banner("No car close enough ahead to brake-check"); }
   if (m.type === "verdict") verdict(m.result, m.attack);

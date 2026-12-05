@@ -55,7 +55,7 @@ def main(url: str) -> None:
         if key not in cars:
             n = len(cars)
             body = world.scene.add(VisualCuboid(prim_path=f"/World/cars/car_{n}/body", name=f"body_{n}", scale=np.array(CAR),
-                                                color=np.array(ROLE_RGB[role])))
+                                                color=np.array(ROLE_RGB[min(role, 2)])))
             cab = world.scene.add(VisualCuboid(prim_path=f"/World/cars/car_{n}/cab", name=f"cab_{n}", scale=np.array([2.3, 1.6, 0.55]),
                                                color=np.array([0.1, 0.12, 0.14])))
             cars[key] = (body, cab)
