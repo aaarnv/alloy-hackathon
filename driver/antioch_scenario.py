@@ -65,8 +65,8 @@ def driver_replay(run: antioch.ScenarioRun, case: CaseId = CASE_IDS[0],
         run.skip(f"{case} has no {mode} replay")
 
     world, stage = antioch.world(), antioch.stage()
-    UsdLux.DomeLight.Define(stage, "/World/Light").CreateIntensityAttr(350)
-    UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(900)
+    UsdLux.DomeLight.Define(stage, "/World/Light").CreateIntensityAttr(90)
+    UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(260)
     lane_w, lanes = 4.0, 3
     road_y = -(lanes - 1) * lane_w / 2  # highway-env y points right of travel; Isaac y points left
     world.scene.add(VisualCuboid(prim_path="/World/road", name="road", position=np.array([1000.0, road_y, -0.05]),

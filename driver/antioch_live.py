@@ -38,8 +38,8 @@ def main(url: str) -> None:
     from pxr import UsdLux
 
     world, stage = antioch.world(), antioch.stage()
-    UsdLux.DomeLight.Define(stage, "/World/Light").CreateIntensityAttr(350)
-    UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(900)
+    UsdLux.DomeLight.Define(stage, "/World/Light").CreateIntensityAttr(90)
+    UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(260)
     lane_w, lanes = 4.0, 3
     road_y = -(lanes - 1) * lane_w / 2  # highway-env y points right of travel; Isaac y points left
     road = world.scene.add(VisualCuboid(prim_path="/World/road", name="road", scale=np.array([1200.0, lanes * lane_w + 3.0, 0.1]),
@@ -61,9 +61,14 @@ def main(url: str) -> None:
             cars[key] = (body, cab)
         return cars[key]
 
+    import io
+
+    from PIL import Image
+
     ws = websocket.create_connection(url, timeout=10)
     ws.settimeout(0.001)
-    frame = None
+    out = websocket.create_connection(url, timeout=5)  # the Isaac picture goes back to the game page on its own socket
+    frame, tick = None, 0
     while antioch.application().is_running():
         try:
             while True:  # drain the socket: only the newest frame matters
@@ -108,6 +113,19 @@ def main(url: str) -> None:
             for i, c in enumerate(cones):
                 c.set_world_pose(position=np.array([frame["cones"][i][0], -frame["cones"][i][1], 0.4]) if i < len(frame["cones"]) else far)
         world.step(render=True)
+        tick += 1
+        if tick % 2 == 0:  # about 10 pictures a second back to the game page
+            try:
+                shot = antioch.capture_viewport()
+                if shot is not None and np.asarray(shot).ndim == 3 and np.asarray(shot).size:
+                    buf = io.BytesIO()
+                    Image.fromarray(np.asarray(shot)[..., :3].astype("uint8")).resize((640, 360)).save(buf, "JPEG", quality=72)
+                    out.send_binary(buf.getvalue())
+            except (websocket.WebSocketException, OSError):
+                out = websocket.create_connection(url, timeout=5)
+            except Exception as e:  # a failed capture must not stop the mirror
+                if tick % 200 == 0:
+                    print("capture failed:", repr(e), flush=True)
 
 
 if __name__ == "__main__":

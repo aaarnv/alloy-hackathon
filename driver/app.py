@@ -269,8 +269,20 @@ async def socket_handler(request):
     async for message in ws:
         if message.type == WSMsgType.TEXT:
             await inbox.put(json.loads(message.data))
+        elif message.type == WSMsgType.BINARY:  # a JPEG of the Isaac Sim viewport from antioch_live.py
+            isaac.update(jpg=message.data, t=time.monotonic())
     clients.discard(ws)
     return ws
+
+
+isaac = {"jpg": None, "t": 0.0}
+
+
+async def isaac_view(_):
+    """The newest Isaac Sim picture from the live mirror on Antioch, if one arrived in the last 3 s."""
+    if isaac["jpg"] is None or time.monotonic() - isaac["t"] > 3:
+        return web.Response(status=204)
+    return web.Response(body=isaac["jpg"], content_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 async def index(_):
@@ -290,6 +302,7 @@ app = web.Application()
 app.router.add_get("/", index)
 app.router.add_get("/ws", socket_handler)
 app.router.add_get("/info", info)
+app.router.add_get("/isaac.jpg", isaac_view)
 app.router.add_static("/assets", HERE / "assets")
 app.on_startup.append(on_start)
 

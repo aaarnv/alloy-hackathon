@@ -69,7 +69,7 @@ cloudflared tunnel --url http://localhost:8790          # prints https://<name>.
 uv run antioch service exec --stream -- python driver/antioch_live.py wss://<name>.trycloudflare.com/ws
 ```
 
-The mirror started and streamed without errors. We did not check its picture frame by frame against the game. It is a view only: it saves no data.
+The mirror also sends its Isaac Sim viewport back to the game server about 10 times a second, as JPEG pictures on the same WebSocket. The game page shows them at the bottom right, above the policy panel, so one page shows the game and the Isaac view side by side. The panel hides itself when no mirror runs. The mirror is a view only: it saves no data.
 
 Two modes per case:
 

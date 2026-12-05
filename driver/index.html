@@ -78,6 +78,8 @@
   #q div { font-size:10.5px; color:var(--dim); text-align:center; }
   #q i { display:block; height:30px; border-radius:4px; background:linear-gradient(0deg,#ffffff40 var(--h,0%),#ffffff12 var(--h,0%)); margin-bottom:3px; }
   #q div.pick { color:var(--ink); font-weight:600; } #q div.pick i { background:linear-gradient(0deg,var(--ink) var(--h,0%),#ffffff12 var(--h,0%)); }
+  #isaac { right:26px; bottom:262px; width:310px; } #isaac img { display:block; width:100%; aspect-ratio:16/9; border-radius:10px; background:#000; }
+  #isaac > span { display:block; margin-top:7px; font-size:11.5px; color:var(--dim); text-align:right; }
   #eye > span { display:block; margin-top:7px; font-size:11.5px; color:var(--dim); text-align:right; }
 
   #left { left:26px; bottom:26px; width:270px; display:flex; flex-direction:column; gap:12px; }
@@ -98,7 +100,7 @@
   #stats b { display:block; font-size:20px; color:var(--ink); font-weight:700; }
   #feed { display:flex; flex-direction:column; gap:5px; font-size:12.5px; color:var(--dim); }
   .win { color:var(--ok); } .fail { color:var(--hot); } .rescue { color:var(--blue); }
-  @media (max-width:1180px) { #power { display:none; } #eye { width:200px; bottom:100px; } #left { bottom:100px; } }
+  @media (max-width:1180px) { #power { display:none; } #eye { width:200px; bottom:100px; } #isaac { display:none; } #left { bottom:100px; } }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation-duration:.01s !important; } }
 </style>
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }</script>
@@ -137,6 +139,10 @@
       <button id="cutin">Cut in <kbd>C</kbd><small id="c-cutin"></small></button>
     </div>
     <button id="take"><span>Take over</span><kbd>T</kbd></button>
+  </div>
+  <div class="ui" id="isaac" hidden>
+    <img id="isaacimg" alt="The same run in Isaac Sim on Antioch">
+    <span>The same run in Isaac Sim on Antioch, live</span>
   </div>
   <div class="ui" id="eye">
     <canvas id="see" width="496" height="230" aria-label="Top view of the cars in the policy's observation"></canvas>
@@ -633,6 +639,16 @@ ws.onmessage = (e) => {
   if (m.type === "event") { feed(m.text, m.cls || ""); toast(m.text); }
   if (m.type === "result" && m.text) { banner(m.text); feed(`run ${m.episode}: ${m.text}`, m.cls); }
 };
+// the Isaac Sim mirror on Antioch sends its viewport back; show it when pictures arrive
+(async function isaacLoop() {
+  for (;;) {
+    try {
+      const r = await fetch("/isaac.jpg", { cache: "no-store" });
+      if (r.status === 200) { const u = URL.createObjectURL(await r.blob()), img = $("isaacimg"), old = img.src; img.src = u; if (old) URL.revokeObjectURL(old); $("isaac").hidden = false; await new Promise((f) => setTimeout(f, 110)); }
+      else { $("isaac").hidden = true; await new Promise((f) => setTimeout(f, 1500)); }
+    } catch { await new Promise((f) => setTimeout(f, 1500)); }
+  }
+})();
 fetch("/info").then((r) => r.json()).then((i) => {
   cost = i.cost; energyMax = i.energy_max;
   for (const k in cost) $(`c-${k}`).textContent = `${cost[k]} energy`;
