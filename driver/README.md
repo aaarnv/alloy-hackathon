@@ -98,7 +98,7 @@ Five more cases ran the same way. In every run the outcome equals the local repl
 | `rescue-5-brake` | recorded | survived, guardian decisions replayed | `2574aa3964594146870a495f99470a38` |
 | `rescue-5-brake` | policy | survived without the guardian | `fef8198c183048e89ccadcc5f6a3a593` |
 
-The other 28 cases are collected but not run on Antioch yet. The Isaac view is plain: grey road, box cars, no scenery. The cases are for the 1 Hz driver (`hf_dqn_1hz`), which most saved breaks were found against. Run `python export_antioch.py models/hf_dqn_2hz` to export the 2 Hz breaks instead.
+The other 28 cases then ran in one batch (31 minutes, one session). All 34 runs are now on Antioch. The check "replay matches the live game" failed in none of them. In 31 runs the policy crashes. In 3 runs the car survives: the rescue in both modes, and 1 of the 2 takeover cases, where the policy survives on its own. Every one of these outcomes equals the local replay. The Isaac view is plain: grey road, box cars, no scenery. The cases are for the 1 Hz driver (`hf_dqn_1hz`), which most saved breaks were found against. Run `python export_antioch.py models/hf_dqn_2hz` to export the 2 Hz breaks instead.
 
 Running needs one manifest change outside this folder, in the repo's `antioch.yaml` (done in this checkout; the file is gitignored):
 
