@@ -30,17 +30,48 @@ DODGE_SECONDS = 5  # an attack counts as dodged when the car is still driving th
 SLOWMO_STEPS, SLOWMO = 16, 3.0  # the first 0.8 s after a crash plays at one third speed
 
 model, ENV_CFG, DECIDE_EVERY = load_model(MODEL)
-env = make_env(sim_hz=LIVE_SIM_HZ, **ENV_CFG)
-u = env.unwrapped
+import os
 
-clients: set[web.WebSocketResponse] = set()
-inbox: asyncio.Queue = asyncio.Queue()
-game = {"episode": 0, "seed": 0, "step": 0, "mode": "POLICY", "attacks": [], "rescued_by": None, "rescue": [], "log": [],
-        "max": RUN_SECONDS * LIVE_SIM_HZ, "crash_at": None, "action": 1, "decide_in": 0, "marked": set(),
-        "energy": ENERGY_START, "open": [], "restart": False,
-        "score": {"gremlin": 0, "driver": 0, "guardian": 0},
-        "stats": {"runs": 0, "clean": 0, "recovered": 0, "breaks_saved": 0, "rescues": 0}}
-ids: dict[int, int] = {}
+MAX_PRIVATE = int(os.environ.get("MAX_PRIVATE", "4"))  # live private games on this machine; one game is about 15% of a fast core
+# On Fly the app runs on several machines. One of them, SHARED_MACHINE, holds the shared game and the Isaac pictures.
+MACHINE, SHARED_MACHINE = os.environ.get("FLY_MACHINE_ID"), os.environ.get("SHARED_MACHINE")
+PRIMARY = not MACHINE or not SHARED_MACHINE or MACHINE == SHARED_MACHINE
+
+
+def to_primary():
+    """Ask Fly's proxy to send this request to the machine that holds the shared game."""
+    return web.Response(headers={"fly-replay": f"instance={SHARED_MACHINE}"})
+
+
+
+class Room:
+    """One game: its own env, state, players and message queue. The shared room is the one the Isaac mirror follows."""
+
+    def __init__(self, private):
+        self.private, self.alive, self.paused = private, True, False
+        self.env = make_env(sim_hz=LIVE_SIM_HZ, **ENV_CFG)
+        self.u = self.env.unwrapped
+        self.clients: set[web.WebSocketResponse] = set()
+        self.inbox: asyncio.Queue = asyncio.Queue()
+        self.game = {"episode": 0, "seed": 0, "step": 0, "mode": "POLICY", "attacks": [], "rescued_by": None, "rescue": [], "log": [],
+                     "max": RUN_SECONDS * LIVE_SIM_HZ, "crash_at": None, "action": 1, "decide_in": 0, "marked": set(),
+                     "energy": ENERGY_START, "open": [], "restart": False,
+                     "score": {"gremlin": 0, "driver": 0, "guardian": 0},
+                     "stats": {"runs": 0, "clean": 0, "recovered": 0, "breaks_saved": 0, "rescues": 0}}
+        self.ids: dict[int, int] = {}
+        self.pending: list[dict] = []
+
+
+def use(room):
+    """Point the game functions below at one room. They are plain synchronous code, so a room's tick runs whole
+    between two awaits and no other room can run in the middle of it. sim_loop calls this at the top of every tick."""
+    global env, u, clients, inbox, game, ids, pending
+    env, u, clients, inbox, game, ids, pending = room.env, room.u, room.clients, room.inbox, room.game, room.ids, room.pending
+
+
+shared = Room(private=False)
+private_rooms: set[Room] = set()
+use(shared)
 
 
 def ego():
@@ -150,15 +181,12 @@ def handle(msg):
         drive(ACTIONS.index(msg["action"]), record=True)
 
 
-pending: list[dict] = []
-
-
-async def broadcast(message: str):
-    for ws in list(clients):
+async def broadcast(room, message: str):
+    for ws in list(room.clients):
         try:
             await ws.send_str(message)
         except ConnectionError:
-            clients.discard(ws)
+            room.clients.discard(ws)
 
 
 def snapshot():
@@ -224,10 +252,15 @@ def finish(outcome):
     return ("POLICY RECOVERED" if attacked else "CLEAN RUN"), "win"
 
 
-async def sim_loop():
+async def sim_loop(room):
+    use(room)
     new_episode()
-    while True:
-        tick = time.monotonic()
+    while room.alive:
+        if room.paused:  # a private game whose tab is hidden
+            await asyncio.sleep(0.25)
+            continue
+        tick, out = time.monotonic(), []
+        use(room)
         while not inbox.empty():
             handle(inbox.get_nowait())
         car = ego()
@@ -256,18 +289,21 @@ async def sim_loop():
         elif game["crash_at"] is None and game["step"] >= game["max"]:
             outcome = "survived"
         if game["restart"]:  # instant restart: the run is dropped, nothing is saved
-            await broadcast(json.dumps({"type": "result", "text": "", "cls": "skip", "episode": game["episode"]}))
+            out.append({"type": "result", "text": "", "cls": "skip", "episode": game["episode"]})
             new_episode()
         elif outcome:
             text, cls = finish(outcome)
-            await broadcast(json.dumps({"type": "result", "text": text, "cls": cls, "episode": game["episode"]}))
+            out.append({"type": "result", "text": text, "cls": cls, "episode": game["episode"]})
             new_episode()
 
-        await broadcast(json.dumps(snapshot()))
-        while pending:
-            await broadcast(json.dumps(pending.pop(0)))
+        out.append(snapshot())
+        out.extend(pending)
+        pending.clear()
         slow = game["crash_at"] is not None and game["step"] - game["crash_at"] < SLOWMO_STEPS
+        for m in out:  # every send is after the tick's own work, so the globals are not read again before the next use()
+            await broadcast(room, json.dumps(m))
         await asyncio.sleep(max(0.0, DT * (SLOWMO if slow else 1) - (time.monotonic() - tick)))
+    room.env.close()
 
 
 _replay_models: dict[str, tuple] = {}
@@ -339,7 +375,7 @@ async def replay_socket(ws, n: int):
         await ws.send_str(json.dumps({
             "type": "frame", "cars": cars, "cones": [[round(float(o.position[0]), 2), round(float(o.position[1]), 2)] for o in ru.road.objects],
             "episode": 1, "step": t, "max": max(end_step, t), "mode": mode, "speed": round(float(car.speed) * 3.6),
-            "action": ACTIONS[action], "stats": game["stats"], "hz": LIVE_SIM_HZ, "energy": 0, "score": {"gremlin": 0, "driver": 0, "guardian": 0},
+            "action": ACTIONS[action], "stats": shared.game["stats"], "hz": LIVE_SIM_HZ, "energy": 0, "score": {"gremlin": 0, "driver": 0, "guardian": 0},
             "threats": 0, "slow": crash_at is not None, "see": see, "replay": n, "end_step": end_step}))
         if ended:
             await ws.send_str(json.dumps({"type": "replay_end", "step": t, "end_step": end_step, "crashed": crash_at is not None}))
@@ -349,6 +385,9 @@ async def replay_socket(ws, n: int):
 
 
 async def socket_handler(request):
+    wants_shared = request.query.get("room") == "shared"
+    if not PRIMARY and "replay" not in request.query and (wants_shared or len(private_rooms) >= MAX_PRIVATE):
+        return to_primary()  # before the upgrade, so the proxy can replay the request
     ws = web.WebSocketResponse()
     await ws.prepare(request)
     if "replay" in request.query:
@@ -358,14 +397,31 @@ async def socket_handler(request):
             pass
         await ws.close()
         return ws
-    clients.add(ws)
-    async for message in ws:
-        if message.type == WSMsgType.TEXT:
-            await inbox.put(json.loads(message.data))
-        elif message.type == WSMsgType.BINARY:  # a JPEG of the Isaac Sim viewport from antioch_live.py
-            clients.discard(ws)  # the picture socket never reads, so game frames sent to it would back up and stall the loop
-            isaac.update(jpg=message.data, t=time.monotonic())
-    clients.discard(ws)
+    full = request.query.get("room") != "shared" and len(private_rooms) >= MAX_PRIVATE
+    if request.query.get("room") == "shared" or full:
+        room = shared
+    else:  # every other visitor gets a private game
+        room = Room(private=True)
+        private_rooms.add(room)
+        room.task = asyncio.create_task(sim_loop(room))
+    try:
+        await ws.send_str(json.dumps({"type": "room", "room": "private" if room.private else "shared", "full": full}))
+        room.clients.add(ws)
+        async for message in ws:
+            if message.type == WSMsgType.TEXT:
+                msg = json.loads(message.data)
+                if msg.get("type") == "visible":
+                    room.paused = room.private and not msg.get("on", True)
+                else:
+                    await room.inbox.put(msg)
+            elif message.type == WSMsgType.BINARY and room is shared:  # a JPEG of the Isaac Sim viewport from antioch_live.py
+                room.clients.discard(ws)  # the picture socket never reads, so game frames sent to it would back up and stall the loop
+                isaac.update(jpg=message.data, t=time.monotonic())
+    finally:
+        room.clients.discard(ws)
+        if room.private:  # a private game ends with its socket
+            room.alive = False
+            private_rooms.discard(room)
     return ws
 
 
@@ -374,6 +430,8 @@ isaac = {"jpg": None, "t": 0.0}
 
 async def isaac_view(_):
     """The newest Isaac Sim picture from the live mirror on Antioch, if one arrived in the last 3 s."""
+    if not PRIMARY:
+        return to_primary()
     if isaac["jpg"] is None or time.monotonic() - isaac["t"] > 3:
         return web.Response(status=204)
     return web.Response(body=isaac["jpg"], content_type="image/jpeg", headers={"Cache-Control": "no-store"})
@@ -385,11 +443,12 @@ async def index(_):
 
 async def info(_):
     return web.json_response({"model": MODEL, "lanes": 3, "actions": ACTIONS, "decisions_per_s": LIVE_SIM_HZ // DECIDE_EVERY,
-                              "cost": COST, "energy_max": ENERGY_MAX})
+                              "cost": COST, "energy_max": ENERGY_MAX, "private_games": len(private_rooms), "max_private": MAX_PRIVATE, "machine": MACHINE, "primary": PRIMARY})
 
 
 async def on_start(app):
-    app["sim"] = asyncio.create_task(sim_loop())
+    if PRIMARY:  # the other machines hold private games only
+        app["sim"] = asyncio.create_task(sim_loop(shared))
 
 
 app = web.Application()
