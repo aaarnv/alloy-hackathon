@@ -58,7 +58,7 @@
   #banner { left:0; right:0; bottom:112px; text-align:center; font-size:15px; font-weight:600; opacity:0; transform:translateY(6px); transition:opacity .3s var(--ease), transform .3s var(--ease); text-shadow:0 2px 14px #000; }
   #banner.show { opacity:1; transform:none; }
 
-  #dock { bottom:26px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:14px; background:#15171bf2; border-radius:14px; padding:8px 8px 8px 16px; box-shadow:0 12px 40px #0008; }
+  #dock { bottom:26px; left:0; right:0; margin:0 auto; width:max-content; max-width:calc(100vw - 20px); display:flex; align-items:center; gap:14px; background:#15171bf2; border-radius:14px; padding:8px 8px 8px 16px; box-shadow:0 12px 40px #0008; }
   #power { width:92px; } #power span { display:block; font-size:11px; color:var(--dim); margin-bottom:5px; }
   #energy { height:6px; background:#ffffff1c; border-radius:3px; overflow:hidden; }
   #energy i { display:block; height:100%; width:0; background:var(--hot); border-radius:3px; transition:width .12s linear; }
@@ -108,7 +108,8 @@
   #stats b { display:block; font-size:20px; color:var(--ink); font-weight:700; }
   #feed { display:flex; flex-direction:column; gap:5px; font-size:12.5px; color:var(--dim); }
   .win { color:var(--ok); } .fail { color:var(--hot); } .rescue { color:var(--blue); }
-  @media (max-width:1180px) { #power { display:none; } #eye { width:200px; bottom:100px; } #isaac { display:none; } #left { bottom:100px; } }
+  @media (max-width:1640px) { #left { bottom:140px; } }
+  @media (max-width:1280px) { #power { display:none; } #eye { width:220px; bottom:140px; } #isaac { width:220px; bottom:352px; } #left { width:230px; } main.swap > canvas { width:220px; bottom:352px; } }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation-duration:.01s !important; } }
 </style>
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }</script>
@@ -600,7 +601,7 @@ const cars = new Map();
 function carFor(id, role) {
   let c = cars.get(id);
   if (c && c.userData.role !== role) { scene.remove(c); c = null; }
-  if (!c) { c = makeCar(role === 0 ? EGO : role >= 2 ? GREM : PAL[(id * 7) % PAL.length], id, role); cars.set(id, c); }
+  if (!c) { c = makeCar(role === 0 ? EGO : role >= 2 ? GREM : PAL[(id * 7) % PAL.length], id, role); c.traverse((o) => { o.frustumCulled = false; }); cars.set(id, c); }
   return c;
 }
 // ---------- cones ----------
@@ -611,7 +612,7 @@ function buildCone(mats = [coneMat, stripeMat]) {
   const c = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.85, 18), mats[0]); c.position.y = 0.45; c.castShadow = true;
   const s = new THREE.Mesh(new THREE.CylinderGeometry(0.155, 0.215, 0.16, 18), mats[1]); s.position.y = 0.42;
   const b = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.06, 0.72), mats[0]); b.position.y = 0.03; b.castShadow = true;
-  g.add(c, s, b); scene.add(g); return g;
+  g.add(c, s, b); g.traverse((o) => { o.frustumCulled = false; }); scene.add(g); return g;
 }
 const cones = [];
 const ghostMat = new THREE.MeshBasicMaterial({ color: 0xff7a2a, transparent: true, opacity: 0.45 });

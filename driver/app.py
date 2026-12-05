@@ -278,6 +278,7 @@ async def socket_handler(request):
         if message.type == WSMsgType.TEXT:
             await inbox.put(json.loads(message.data))
         elif message.type == WSMsgType.BINARY:  # a JPEG of the Isaac Sim viewport from antioch_live.py
+            clients.discard(ws)  # the picture socket never reads, so game frames sent to it would back up and stall the loop
             isaac.update(jpg=message.data, t=time.monotonic())
     clients.discard(ws)
     return ws
