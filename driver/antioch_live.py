@@ -86,7 +86,7 @@ def main(url: str) -> None:
                     frame = m
         except websocket.WebSocketTimeoutException:
             pass
-        except (websocket.WebSocketConnectionClosedException, OSError):
+        except (websocket.WebSocketConnectionClosedException, OSError, ValueError):  # ValueError: an empty message when the server closes
             ws = connect()
             ws.settimeout(0.001)
         if frame is not None:
