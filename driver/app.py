@@ -29,7 +29,7 @@ u = env.unwrapped
 
 clients: set[web.WebSocketResponse] = set()
 inbox: asyncio.Queue = asyncio.Queue()
-game = {"episode": 0, "seed": 0, "step": 0, "mode": "POLICY", "attacks": [], "rescued_by": None, "rescue": [],
+game = {"episode": 0, "seed": 0, "step": 0, "mode": "POLICY", "attacks": [], "rescued_by": None, "rescue": [], "log": [],
         "max": RUN_SECONDS * LIVE_SIM_HZ, "crash_at": None, "action": 1, "decide_in": 0, "marked": set(),
         "stats": {"runs": 0, "clean": 0, "recovered": 0, "breaks_saved": 0, "rescues": 0}}
 ids: dict[int, int] = {}
@@ -44,7 +44,7 @@ def new_episode():
     game["seed"] = int(np.random.randint(0, 100000))
     env.reset(seed=game["seed"])
     ids.clear()
-    game.update(step=0, mode="POLICY", attacks=[], rescued_by=None, rescue=[], max=RUN_SECONDS * LIVE_SIM_HZ,
+    game.update(step=0, mode="POLICY", attacks=[], rescued_by=None, rescue=[], log=[], max=RUN_SECONDS * LIVE_SIM_HZ,
                 crash_at=None, action=1, decide_in=0, marked=set())
 
 
@@ -60,7 +60,7 @@ def apply_attack(kind, params, step):
 
 def save_break(reason):
     record = {"seed": game["seed"], "sim_hz": LIVE_SIM_HZ, "attacks": game["attacks"], "step": game["step"],
-              "reason": reason, "episode": game["episode"], "model": MODEL}
+              "reason": reason, "episode": game["episode"], "model": MODEL, "log": game["log"]}
     with (DATA / "breaks.jsonl").open("a") as f:
         f.write(json.dumps(record) + "\n")
     game["stats"]["breaks_saved"] += 1
@@ -72,14 +72,16 @@ def save_rescue():
         return 0
     path = DATA / f"rescue_{int(time.time())}_{game['episode']}.npz"
     np.savez_compressed(path, obs=np.stack([f[0] for f in frames]), action=np.array([f[1] for f in frames]),
-                        seed=game["seed"], attacks=json.dumps(game["attacks"]))
+                        step=np.array([f[2] for f in frames]), seed=game["seed"], attacks=json.dumps(game["attacks"]),
+                        log=json.dumps(game["log"]), end_step=game["step"], model=MODEL)
     return len(frames)
 
 
 def drive(action, record):
     """Apply one meta-action to the ego car. Guardian decisions are logged in the policy's own obs/action space."""
     if record:
-        game["rescue"].append((u.observation_type.observe().astype(np.float32), int(action)))
+        game["rescue"].append((u.observation_type.observe().astype(np.float32), int(action), game["step"]))
+    game["log"].append([game["step"], game["mode"], int(action)])  # full action log: replays the episode exactly
     u.action_type.act(int(action))
     game["action"] = int(action)
     game["decide_in"] = DECIDE_EVERY

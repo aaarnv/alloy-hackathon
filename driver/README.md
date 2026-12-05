@@ -32,7 +32,7 @@ uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python highway-env stable-b
 - **Meta-actions, not raw steering.** The policy and the guardian both choose from 5 meta-actions (lane left, lane right, faster, slower, hold). The policy decides once a second. A guardian key press acts at once. highway-env's low-level controller turns them into steering and throttle. We chose this so rescue data lands in the exact action space the policy uses.
 - **Traffic cars do not collide with each other.** This is highway-env's `highway-fast` default. Only the ego car checks collisions.
 - **Gremlin attacks are scripted effects** triggered by the player: a cone obstacle, a lead car that drops 10 m/s and holds 0 target speed, and an IDM car spawned 9 m ahead in the next lane that steers into the ego lane.
-- **A takeover counts as a break.** If a guardian takes over after an attack and survives, the attack also saves as a test case (reason `takeover`), because a human judged it would fail.
+- **A takeover saves the attack as a candidate test case** (reason `takeover`). The game never saw what the policy would have done, so the replay decides. In one case so far the policy survives on its own.
 - **Car models are boxes.** No sim meshes exist for highway-env vehicles.
 
 ## Files
@@ -42,7 +42,49 @@ uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python highway-env stable-b
 - `gremlins.py`: the three attacks, shared by the server and the replay.
 - `common.py`: one env config for training, play and replay.
 - `train_vec.py`: our own DQN / PPO training. Our 30 to 40 minute runs drove worse than the downloaded model, so the demo does not use them.
+- `export_antioch.py`, `antioch_core.py`, `antioch_scenario.py`, `antioch_cases/`: the Antioch mapping (see below).
 - `replay.py`: crash rate of any model on all saved breaks, or in clean traffic with `--clean N`.
+
+## Antioch: the same episodes, 1:1, as scenario cases
+
+The Three.js page is the game. The data it produces is meant for simulation labs, so every saved break and rescue also exists as an Antioch scenario case. A lab reruns it in Isaac Sim with one command.
+
+- `export_antioch.py` turns `data/` into `antioch_cases/cases.json` (seed, attacks with sim steps, the full action log, what the live game observed) and `antioch_cases/policy_*.npz` (the DQN weights as plain numpy).
+- `antioch_core.py` reruns an episode exactly: the same highway-env physics, seed, attacks, and policy weights. It needs no Isaac and no stable-baselines3, so it runs on a laptop and inside the Antioch image.
+- `antioch_scenario.py` is the Antioch scenario `driver_replay`. It declares one case per break or rescue with typed parameters (`case`, `mode`). Each step it poses every car and cone as a USD prim in Isaac Sim, and logs vehicle boxes, ego speed and lane to Rerun telemetry. Each run saves a video, `states.jsonl.gz` (every vehicle pose per 0.05 s step), results, and two checks.
+
+Two modes per case:
+
+- `policy`: the policy drives alone under the recorded attacks. This is the test case. A break fails the check "ego survives the run" until a better policy passes it.
+- `recorded`: the recorded action log drives, guardian decisions included. This replays what happened live, for example a rescue.
+
+The check "replay matches the live game" proves the mapping is 1:1. It compares the replay's outcome with what the live game observed.
+
+**What is exact:** physics, seed, traffic, attack timing, policy weights, every decision, every pose.
+
+**What is not:** Isaac Sim does not simulate the car dynamics. highway-env is the physics, and Isaac holds the poses (kinematic). The cars are boxes. A takeover hides what the policy would have done, so those cases have no live outcome to compare with; the replay decides.
+
+**Verified so far (locally, `python antioch_core.py`):** 31 of 31 outcomes the live game observed match the replay (30 crashes, 1 rescue). The numpy policy picks the same action as stable-baselines3 on 200 of 200 random observations. `antioch scenario collect --paths driver --all-cases` finds 34 runs.
+
+**Not run on Antioch yet.** Running needs one manifest change outside this folder, in the repo's `antioch.yaml`:
+
+```yaml
+scenario_paths: [sim, driver]
+# under services.sim.sync:
+      - source: driver
+        target: /workspace/project/driver
+        exclude: ["models/**", "data/**", "index.html"]
+```
+
+Then:
+
+```bash
+uv run antioch scenario run driver_replay --all-cases
+```
+
+The stock image has no highway-env. The scenario installs `highway-env==1.12.2` beside the run on first use. A `RUN uv pip install --system highway-env==1.12.2` line in the Dockerfile is the cleaner fix.
+
+One rescue in the snapshot (`rescue-5-brake`) was played by Claude through the game's WebSocket with a scripted guardian, to have one rescue with the full action log. Rescues that people play from now on export the same way.
 
 ## Numbers
 
@@ -57,7 +99,7 @@ Clean traffic, no gremlins, 30 s runs, seeds 0 to 29, from `python replay.py --c
 Dataset from play on the demo policy (snapshot in `data/`):
 
 - 10 breaks: 4 cone attacks, 4 cut-ins, 1 brake check, 1 brake check plus cut-in. 9 are crashes and 1 is a takeover.
-- `python replay.py models/hf_dqn_1hz` crashes on 10 of 10 breaks with no human. Every break is a real, reproducible failure. This includes the takeover case, so the guardian was right to step in.
+- `python replay.py models/hf_dqn_1hz` crashes on 10 of 10 breaks with no human. Every break is a real, reproducible failure. This includes that takeover case.
 - 1 rescue: 42 guardian decisions after a cut-in (6 lane left, 19 hold, 6 lane right, 7 faster, 4 slower).
 
 ## Data format
@@ -77,7 +119,8 @@ Dataset from play on the demo policy (snapshot in `data/`):
 
 - `obs`: float32 array (N, 5, 5). The exact kinematics observation the policy sees at each guardian decision. Rows are the ego car and the 4 nearest cars. Columns are presence, x, y, vx, vy.
 - `action`: int array (N,). The guardian's meta-action: 0 lane left, 1 hold, 2 lane right, 3 faster, 4 slower. A decision with no key press records as hold.
-- `seed`, `attacks`: the run that this rescue came from.
+- `step`: the sim step of each guardian decision.
+- `seed`, `attacks`, `log`, `end_step`: the run that this rescue came from. `log` is every decision in the run as [step, actor, action]; it replays the run exactly. Breaks carry the same `log`.
 
 These pairs are in the policy's own observation and action space. A DAgger-style fine-tune can use them as they are.
 
