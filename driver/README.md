@@ -9,36 +9,41 @@ A learned driving policy drives live in a highway sim. Gremlins break it. Each b
 ```bash
 cd driver
 uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python highway-env stable-baselines3 aiohttp torch
-.venv/bin/python app.py models/hf_dqn_1hz   # http://localhost:8790
+.venv/bin/python app.py   # http://localhost:8790, driver models/hf_dqn_2hz
 ```
 
 ## Play
 
-- **Gremlin.** Click the road ahead to drop a cone. Press **B** to brake-check the car ahead. Press **C** to make a car cut in.
+- **Gremlin.** Click the road ahead to drop a cone (a ghost cone shows where it lands). Press **B** to brake-check the car ahead. Press **C** to make a car cut in. Attacks cost energy: cone 30, brake check 45, cut-in 60. Energy starts at 60, fills at 9 per second and stops at 100.
 - **Guardian.** Press **T** (or any steering key) to take the wheel. **A / D** or the arrow keys change lane. **W / S** speed up or slow down. **H** hands the wheel back. Survive to the end of the 30 s run to save the rescue.
+- **Score.** Each attack gets a verdict. BROKEN: the policy crashed, the gremlin scores. DODGED: the policy still drives 5 s later (or passed the cone), the driver scores. SAVED: the same, with a guardian at the wheel, the guardian scores. WRECKED: the guardian crashed, nobody scores.
+- **R** restarts the run at once and saves nothing. **M** turns sound off.
 
 ## What is real
 
 | Part | Status |
 |---|---|
-| Driving policy | Real and learned. Pretrained SB3 DQN from Hugging Face, `manuelFabiano/highway-fast-v0` (MLP 256x256, gamma 0.9, 460k steps on clean `highway-fast-v0` traffic). No gremlins and no recovery data in its training. We load only its raw weights (`torch.load(weights_only=True)`) into a fresh DQN, so none of its pickled data runs. The upload has no model card, so we infer its config (5x5 kinematics observation, 1 decision per second) from its saved spaces. |
+| Driving policy | Real and learned. Pretrained SB3 DQN from Hugging Face, `manuelFabiano/highway-fast-v0` (MLP 256x256, gamma 0.9, 460k steps on clean `highway-fast-v0` traffic). No gremlins and no recovery data in its training. We load only its raw weights (`torch.load(weights_only=True)`) into a fresh DQN, so none of its pickled data runs. The upload has no model card, so we infer its config (5x5 kinematics observation, 1 decision per second) from its saved spaces. The demo runs the same weights at 2 decisions per second (`hf_dqn_2hz`), which makes the driver harder to break (see Numbers). |
 | Sim | Real. highway-env 3-lane highway, kinematic bicycle model, IDM traffic. The server is the single source of truth. |
-| Browser view | Real poses. Three.js draws every car and cone from the sim's own (x, y, heading), streamed at 20 Hz and interpolated. The car models, trees and rails are decoration. |
+| Browser view | Real poses. Three.js draws every car and cone from the sim's own (x, y, heading), streamed at 20 Hz and interpolated. The car model, trees, rails, lamps, hills, smoke and sound are decoration. |
 | Breaks | Real. `data/breaks.jsonl` stores seed, attacks with sim step, break step and reason. `replay.py` replays them with no human and reproduces the crash. |
 | Rescues | Real. `data/rescue_*.npz` stores the kinematics observation the policy sees (5x5 for the demo policy) and the guardian's action for every decision while the guardian drives. |
 
 ## What is simplified or mocked
 
-- **Meta-actions, not raw steering.** The policy and the guardian both choose from 5 meta-actions (lane left, lane right, faster, slower, hold). The policy decides once a second. A guardian key press acts at once. highway-env's low-level controller turns them into steering and throttle. We chose this so rescue data lands in the exact action space the policy uses.
+- **Meta-actions, not raw steering.** The policy and the guardian both choose from 5 meta-actions (lane left, lane right, faster, slower, hold). The policy decides twice a second. A guardian key press acts at once. highway-env's low-level controller turns them into steering and throttle. We chose this so rescue data lands in the exact action space the policy uses.
 - **Traffic cars do not collide with each other.** This is highway-env's `highway-fast` default. Only the ego car checks collisions.
 - **Gremlin attacks are scripted effects** triggered by the player: a cone obstacle, a lead car that drops 10 m/s and holds 0 target speed, and an IDM car spawned 9 m ahead in the next lane that steers into the ego lane.
 - **A takeover saves the attack as a candidate test case** (reason `takeover`). The game never saw what the policy would have done, so the replay decides. In one case so far the policy survives on its own.
-- **Car models are boxes.** No sim meshes exist for highway-env vehicles.
+- **Every car uses one downloaded model.** `assets/ferrari.glb` is the three.js example asset (Ferrari 458 Italia by vicent091036, CC BY), with a different paint per car. highway-env has no vehicle meshes. Collisions use highway-env's 5 m by 2 m boxes, not the model.
+- **Game feel is presentation only.** The slow motion after a crash (the server steps the sim at one third speed for 0.8 s), the crash camera, the shake, the smoke and the synthesized sounds do not change the physics or the saved data.
+- **Energy and verdicts are game rules, not sim facts.** A DODGED verdict means the car still drove 5 s after the attack. It is not proof that the policy is safe.
 
 ## Files
 
 - `app.py`: aiohttp server, sim loop, WebSocket, gremlin and guardian handling, saving.
-- `index.html`: Three.js view and controls.
+- `index.html`: Three.js view, HUD, sound and controls.
+- `assets/ferrari.glb`: the downloaded car model.
 - `gremlins.py`: the three attacks, shared by the server and the replay.
 - `common.py`: one env config for training, play and replay.
 - `train_vec.py`: our own DQN / PPO training. Our 30 to 40 minute runs drove worse than the downloaded model, so the demo does not use them.
@@ -66,7 +71,21 @@ The check "replay matches the live game" proves the mapping is 1:1. It compares 
 
 **Verified so far (locally, `python antioch_core.py`):** 31 of 31 outcomes the live game observed match the replay (30 crashes, 1 rescue). The numpy policy picks the same action as stable-baselines3 on 200 of 200 random observations. `antioch scenario collect --paths driver --all-cases` finds 34 runs.
 
-**Not run on Antioch yet.** Running needs one manifest change outside this folder, in the repo's `antioch.yaml`:
+**Run on Antioch (cloud Isaac Sim).** `break-01-cone` in mode `policy`: the check "replay matches the live game" passes (crashed at 1.95 s, as the live game recorded) and "ego survives the run" fails, which is the point of a break. The run saved `replay.mp4` (the Isaac Sim viewport), `states.jsonl.gz` and Rerun telemetry: https://console.antioch.com/scenarios/241ac90e31c7479294b57cd9b11e211a
+
+Five more cases ran the same way. In every run the outcome equals the local replay.
+
+| Case | Mode | Result on Antioch | Run |
+|---|---|---|---|
+| `break-05-cutin` | policy | crashed at 1.35 s | `2b2b183ea7d64496a26bed5fa1e1e16b` |
+| `break-09-brake` | policy | crashed at 2.55 s | `29732129c65e435a849550a0d9542bfe` |
+| `break-04-brake+cutin` | policy | crashed at 20.90 s | `798837901dca4ddabbde0e368da7df5d` |
+| `rescue-5-brake` | recorded | survived, guardian decisions replayed | `2574aa3964594146870a495f99470a38` |
+| `rescue-5-brake` | policy | survived without the guardian | `fef8198c183048e89ccadcc5f6a3a593` |
+
+The other 28 cases are collected but not run on Antioch yet. The Isaac view is plain: grey road, box cars, no scenery. The cases are for the 1 Hz driver (`hf_dqn_1hz`), which most saved breaks were found against. Run `python export_antioch.py models/hf_dqn_2hz` to export the 2 Hz breaks instead.
+
+Running needs one manifest change outside this folder, in the repo's `antioch.yaml` (done in this checkout; the file is gitignored):
 
 ```yaml
 scenario_paths: [sim, driver]
@@ -82,11 +101,21 @@ Then:
 uv run antioch scenario run driver_replay --all-cases
 ```
 
-The stock image has no highway-env. The scenario installs `highway-env==1.12.2` beside the run on first use. A `RUN uv pip install --system highway-env==1.12.2` line in the Dockerfile is the cleaner fix.
+The stock image has no highway-env. The scenario installs `highway-env==1.12.2` and `imageio-ffmpeg` beside the run on first use. A `RUN uv pip install --system highway-env==1.12.2` line in the Dockerfile is the cleaner fix.
 
 One rescue in the snapshot (`rescue-5-brake`) was played by Claude through the game's WebSocket with a scripted guardian, to have one rescue with the full action log. Rescues that people play from now on export the same way.
 
 ## Numbers
+
+How hard is the driver to break? `python replay.py <models>` reruns every saved break with no human. The same weights survive more attacks when they decide more often:
+
+| Driver | Survives saved breaks |
+|---|---|
+| `hf_dqn_1hz` (1 decision per second) | 0 of 27 (0%) |
+| `hf_dqn_2hz` (2 per second, the demo driver) | 11 of 27 (41%) |
+| `hf_dqn_4hz` (4 per second) | 12 of 28 (43%) |
+
+The breaks were found against the 1 Hz driver, so this set is harder than fresh play. The model was trained at 1 Hz; running it at 2 Hz is outside its training setup, but it still drives clean traffic.
 
 Clean traffic, no gremlins, 30 s runs, seeds 0 to 29, from `python replay.py --clean 30 <model>`:
 
@@ -128,5 +157,5 @@ Earlier tests on our own weaker policy are kept out of this snapshot.
 
 ## AI tools used
 
-- Claude Code (Claude Opus 5.5) wrote the code, trained and compared policies, found the pretrained model and drove the browser to test it.
+- Claude Code (Claude Opus 5.5 and Claude Fable 5.2) wrote the code, trained and compared policies, found the pretrained model and drove the browser to test it.
 - No other AI tools.

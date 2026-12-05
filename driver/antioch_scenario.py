@@ -42,15 +42,21 @@ def driver_replay(run: antioch.ScenarioRun, case: CaseId = CASE_IDS[0],
     from isaacsim.core.utils.viewports import set_camera_view
     from pxr import UsdLux
 
+    deps = Path("/tmp/driver_deps")  # the stock image has no highway-env: install it beside the run, after Isaac's own packages
     sys.path.insert(0, str(HERE))
+    sys.path.append(str(deps))
     try:
         import highway_env  # noqa: F401
-    except ImportError:  # the stock image has no highway-env: install it beside the run, after Isaac's own packages
+        import imageio_ffmpeg  # noqa: F401
+    except ImportError:
+        import importlib
         import subprocess
 
-        deps = Path("/tmp/driver_deps")
-        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", str(deps), "highway-env==1.12.2"], check=True)
-        sys.path.append(str(deps))
+        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "--target", str(deps),
+                        "highway-env==1.12.2", "imageio", "imageio-ffmpeg"], check=True)
+        importlib.invalidate_caches()
+    for name in ("common", "gremlins"):  # the image ships an unrelated package named common
+        sys.modules.pop(name, None)
     from antioch_core import episode, load_spec
 
     spec = load_spec()
@@ -59,8 +65,8 @@ def driver_replay(run: antioch.ScenarioRun, case: CaseId = CASE_IDS[0],
         run.skip(f"{case} has no {mode} replay")
 
     world, stage = antioch.world(), antioch.stage()
-    UsdLux.DomeLight.Define(stage, "/World/Light").CreateIntensityAttr(1200)
-    UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(2500)
+    UsdLux.DomeLight.Define(stage, "/World/Light").CreateIntensityAttr(350)
+    UsdLux.DistantLight.Define(stage, "/World/Sun").CreateIntensityAttr(900)
     lane_w, lanes = 4.0, 3
     road_y = -(lanes - 1) * lane_w / 2  # highway-env y points right of travel; Isaac y points left
     world.scene.add(VisualCuboid(prim_path="/World/road", name="road", position=np.array([1000.0, road_y, -0.05]),
@@ -83,8 +89,17 @@ def driver_replay(run: antioch.ScenarioRun, case: CaseId = CASE_IDS[0],
         return prims[v["id"]]
 
     world.reset()
-    recorder = run.record_video(name=f"{case}-{mode}.mp4", camera=None, size=(960, 540), fps=20) if video else None
-    rows, last = [], None
+    out = Path("outputs/driver") / f"{case}-{mode}"
+    out.mkdir(parents=True, exist_ok=True)
+    writer = None
+    if video:
+        import imageio
+
+        for _ in range(30):  # warm up the renderer
+            world.step(render=True)
+            antioch.capture_viewport()
+        writer = imageio.get_writer(out / "replay.mp4", fps=20, macro_block_size=None)
+    rows, last, shot = [], None, None
     for state in episode(spec, c, mode):
         run.raise_if_cancelled()
         centers, quats, colors, labels = [], [], [], []
@@ -109,6 +124,12 @@ def driver_replay(run: antioch.ScenarioRun, case: CaseId = CASE_IDS[0],
         ego = next(v for v in state["vehicles"] if v["role"] == "ego")
         set_camera_view(eye=[ego["x"] - 16, -ego["y"] * 0.6 + road_y * 0.4, 7.0], target=[ego["x"] + 20, road_y * 0.4, 0.5])
         world.step(render=True)
+        if writer is not None:
+            frame = antioch.capture_viewport()
+            if frame is not None and np.asarray(frame).ndim == 3 and np.asarray(frame).size:
+                shot = np.ascontiguousarray(np.asarray(frame)[..., :3].astype("uint8"))
+            if shot is not None:
+                writer.append_data(shot)
 
         rr.log("world/vehicles", rr.Boxes3D(centers=centers, half_sizes=[[CAR[0] / 2, CAR[1] / 2, CAR[2] / 2]] * len(centers),
                                              quaternions=quats, colors=colors, labels=labels))
@@ -120,11 +141,11 @@ def driver_replay(run: antioch.ScenarioRun, case: CaseId = CASE_IDS[0],
         rows.append(state)
         last = state
 
-    if recorder is not None:
-        recorder.stop()
     crashed, end_t = last["crashed"], last["t"]
-    out = Path("outputs/driver") / f"{case}-{mode}"
-    out.mkdir(parents=True, exist_ok=True)
+    if writer is not None:
+        writer.close()
+        if shot is not None:
+            run.add_artifact(out / "replay.mp4", description="Isaac Sim viewport, one frame per 0.05 s sim step")
     with gzip.open(out / "states.jsonl.gz", "wt") as f:
         f.writelines(json.dumps(r) + "\n" for r in rows)
     run.add_artifact(out / "states.jsonl.gz", description="Every vehicle and cone pose, ego action and actor, per 0.05 s step")
