@@ -94,4 +94,16 @@ def wrongway(u, params, marked):
     return {"x": round(x, 2), "y": round(y, 2)}
 
 
-ATTACKS = {"brake": brake, "cutin": cutin, "cone": cone, "works": works, "stall": stall, "tyre": tyre, "wrongway": wrongway}
+def trex(u, params, marked):
+    """A T-rex that walks across the road and reaches the ego lane when the ego car does."""
+    car = u.vehicle
+    lane_y = car.lane_index[2] * LANE_W
+    side = int(params["side"]) if "side" in params else (-1 if car.lane_index[2] <= 1 else 1)
+    y = float(params["y"]) if "y" in params else (-4.0 if side < 0 else 2 * LANE_W + 4.0)
+    speed = 3.0
+    x = float(params["x"]) if "x" in params else float(car.position[0] + car.speed * abs(lane_y - y) / speed + 4)
+    _spawn(u, marked, "trex", x, y, -side * np.pi / 2, speed, size=(5.0, 2.2))
+    return {"x": round(x, 2), "y": round(y, 2), "side": side}
+
+
+ATTACKS = {"trex": trex, "brake": brake, "cutin": cutin, "cone": cone, "works": works, "stall": stall, "tyre": tyre, "wrongway": wrongway}
