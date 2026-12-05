@@ -114,6 +114,21 @@
   .win { color:var(--ok); } .fail { color:var(--hot); } .rescue { color:var(--blue); }
   @media (max-width:1640px) { #left { bottom:140px; } }
   @media (max-width:1280px) { #power { display:none; } #eye { width:220px; bottom:140px; } #isaac { width:220px; bottom:352px; } #left { width:230px; } main.swap > canvas { width:220px; bottom:352px; } }
+  #pad { display:none; gap:5px; } #pad button { flex:1; padding:12px 4px; border-radius:9px; background:#58a9ff38; font-weight:600; font-size:13px; text-align:center; touch-action:manipulation; } #pad button:active { background:var(--blue); color:#0e1013; }
+  @media (pointer:coarse) { main.guardian #pad { display:flex; } }
+  @media (max-width:700px) {
+    #brand { top:12px; left:12px; } h1 { font-size:13px; } #who { display:none; }
+    #score { top:10px; right:12px; gap:12px; } #score b { font-size:18px; } #score span { display:none; }
+    #status { top:40px; width:92vw; } #dash { margin-top:6px; } #dash b { font-size:15px; } #dash div { font-size:10px; padding-top:6px; } #meta { margin-top:4px; }
+    #dock { bottom:8px; flex-direction:column; align-items:stretch; gap:6px; padding:8px; width:calc(100vw - 16px); max-width:none; }
+    .atk { grid-template-columns:repeat(5,1fr); gap:4px; } .atk button { padding:7px 3px; white-space:normal; text-align:center; font-size:11px; min-height:44px; touch-action:manipulation; } .atk kbd, #take kbd { display:none; } .atk button small { font-size:9.5px; }
+    #take { justify-content:center; padding:12px; } main.guardian #pad { display:flex; }
+    #left { left:12px; bottom:182px; width:44vw; gap:8px; } #note { display:none; } #help { font-size:12px; } #links { flex-wrap:wrap; gap:6px 12px; font-size:12px; }
+    main.guardian #left, main.guardian #eye { bottom:232px; } main.guardian #isaac, main.guardian.swap > canvas { bottom:342px; }
+    #eye { right:8px; bottom:182px; width:34vw; } #eye > span { display:none; } #q i { height:18px; } #q div { font-size:7.5px; }
+    #isaac { right:8px; bottom:292px; width:34vw; } #isaac > span { display:none; } main.swap > canvas { right:8px; bottom:292px; width:34vw; }
+    #verdict small { font-size:13px; padding:0 16px; } #banner { bottom:auto; top:150px; font-size:13px; }
+  }
   @media (prefers-reduced-motion:reduce) { * { transition:none !important; animation-duration:.01s !important; } }
 </style>
 <script type="importmap">{ "imports": { "three": "https://unpkg.com/three@0.170.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.170.0/examples/jsm/" } }</script>
@@ -160,6 +175,7 @@
       <button id="triplet">Triple T <kbd>0</kbd><small id="c-triplet"></small></button>
       <button id="surprise">Surprise <kbd>8</kbd><small id="c-surprise"></small></button>
     </div>
+    <div id="pad"><button data-steer="LANE_LEFT">Left</button><button data-steer="SLOWER">Slower</button><button data-steer="FASTER">Faster</button><button data-steer="LANE_RIGHT">Right</button></div>
     <button id="take"><span>Take over</span><kbd>T</kbd></button>
   </div>
   <div class="ui" id="isaac" hidden>
@@ -860,6 +876,8 @@ addEventListener("keydown", (e) => {
   if (k === "v" && !$("isaac").hidden) setSwap();
   if (STEER[k]) { e.preventDefault(); if (mode !== "GUARDIAN") send({ type: "takeover" }); send({ type: "steer", action: STEER[k] }); tone(520, 0.05, "square", 0.04); }
 });
+
+for (const b of document.querySelectorAll("#pad button")) b.addEventListener("click", () => { send({ type: "steer", action: b.dataset.steer }); tone(520, 0.05, "square", 0.04); });
 
 // ---------- HUD ----------
 function feed(text, cls = "") { const d = document.createElement("div"); d.className = cls; d.textContent = text; $("feed").prepend(d); while ($("feed").children.length > 40) $("feed").lastChild.remove(); }
