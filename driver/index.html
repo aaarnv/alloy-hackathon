@@ -51,6 +51,7 @@
 
   #verdict, #banner { position:absolute; pointer-events:none; }
   #verdict { left:0; right:0; top:32%; text-align:center; font-size:clamp(52px,7.5vw,104px); font-weight:700; letter-spacing:.02em; line-height:1; opacity:0; text-shadow:0 4px 40px #000c; }
+  #verdict img { display:block; margin:0 auto; height:1.25em; width:auto; filter:drop-shadow(0 4px 30px #000c); }
   #verdict small { display:block; font-size:16px; font-weight:500; letter-spacing:0; margin-top:12px; color:var(--ink); opacity:.9; }
   #verdict.show { animation:pop 1.9s var(--ease) both; }
   @keyframes pop { 0% { opacity:0; transform:scale(1.35); } 12% { opacity:1; transform:scale(1); } 75% { opacity:1; } 100% { opacity:0; transform:translateY(-10px); } }
@@ -817,7 +818,7 @@ const VERDICT = { dodged: ["DODGED", "the driver survived the"], broken: ["WASTE
 const ATTACK_NAME = { cone: "cone", brake: "brake check", cutin: "cut-in", works: "roadworks", stall: "stalled car", tyre: "loose tyre", wrongway: "wrong-way driver", trex: "T-rex" };
 function verdict(result, attack) {
   const v = $("verdict"), [word, line] = VERDICT[result];
-  v.innerHTML = `${word}<small>${line} ${ATTACK_NAME[attack]}</small>`; v.className = ""; void v.offsetWidth; v.className = `show ${result}`;
+  v.innerHTML = `${word === "WASTED" ? '<img src="/assets/wasted.png" alt="WASTED">' : word}<small>${line} ${ATTACK_NAME[attack]}</small>`; v.className = ""; void v.offsetWidth; v.className = `show ${result}`;
   if (result === "dodged") { tone(660, 0.12, "triangle", 0.14); setTimeout(() => tone(990, 0.2, "triangle", 0.14), 110); }
   if (result === "saved") { tone(520, 0.12, "triangle", 0.14); setTimeout(() => tone(780, 0.25, "triangle", 0.14), 110); }
 }
