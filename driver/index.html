@@ -187,7 +187,7 @@ const roadC = (x) => 24 * Math.sin(x / 150) + 6 * Math.sin(x / 70 + 1.3), roadH 
 THREE.ShaderChunk.common = BEND + THREE.ShaderChunk.common;
 THREE.ShaderChunk.project_vertex = THREE.ShaderChunk.project_vertex.replace("mvPosition = modelViewMatrix * mvPosition;", "vec4 bendW = modelMatrix * mvPosition; bendW.z += roadC(bendW.x); bendW.y += roadH(bendW.x); mvPosition = viewMatrix * bendW;");
 THREE.ShaderChunk.worldpos_vertex = THREE.ShaderChunk.worldpos_vertex.replace("worldPosition = modelMatrix * worldPosition;", "worldPosition = modelMatrix * worldPosition; worldPosition.z += roadC(worldPosition.x); worldPosition.y += roadH(worldPosition.x);");
-THREE.Frustum.prototype.intersectsObject = () => true; THREE.Frustum.prototype.intersectsSprite = () => true;
+
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
@@ -856,7 +856,7 @@ let miss = 0;
   for (;;) {
     try {
       const r = await fetch("/isaac.jpg", { cache: "no-store" });
-      if (r.status === 200) { const u = URL.createObjectURL(await r.blob()), img = $("isaacimg"), old = img.src; img.src = u; if (old) URL.revokeObjectURL(old); $("isaac").hidden = false; miss = 0; await new Promise((f) => setTimeout(f, 110)); }
+      if (r.status === 200) { const u = URL.createObjectURL(await r.blob()), img = $("isaacimg"), old = img.src; img.src = u; if (old) URL.revokeObjectURL(old); $("isaac").hidden = false; miss = 0; await new Promise((f) => setTimeout(f, 50)); }
       else { if (++miss > 10) $("isaac").hidden = true; await new Promise((f) => setTimeout(f, 1000)); }  // keep the last picture through short gaps
     } catch { await new Promise((f) => setTimeout(f, 1500)); }
   }
