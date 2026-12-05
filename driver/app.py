@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 
 import numpy as np
+import torch
 from aiohttp import WSMsgType, web
 from common import ACTIONS, LIVE_SIM_HZ, load_model, make_env
 from gremlins import ATTACKS
@@ -83,6 +84,21 @@ def save_rescue():
     return len(frames)
 
 
+def look():
+    """What the policy sees right now: its observation in metres, and its Q-value for each action."""
+    obs = u.observation_type.observe()
+    with torch.no_grad():
+        q = model.q_net(model.policy.obs_to_tensor(obs)[0])[0].tolist()
+    fr = u.observation_type.features_range
+    ego_y = float(u.vehicle.position[1])
+    seen = [[0.0, round(ego_y, 2), 0.0]]
+    for row in obs[1:]:
+        if row[0] > 0.5:  # other rows are relative to the ego car and normalized
+            seen.append([round(float(row[1]) * fr["x"][1], 1), round(ego_y + float(row[2]) * fr["y"][1], 2), round(float(row[3]) * fr["vx"][1], 1)])
+    game["see"] = {"seen": seen, "slots": len(obs) - 1, "q": [round(v, 2) for v in q], "pick": int(np.argmax(q))}
+    return obs
+
+
 def drive(action, record):
     """Apply one meta-action to the ego car. Guardian decisions are logged in the policy's own obs/action space."""
     if record:
@@ -152,7 +168,7 @@ def snapshot():
             "max": game["max"], "mode": game["mode"], "speed": round(float(car.speed) * 3.6),
             "action": ACTIONS[game["action"]], "stats": game["stats"], "hz": LIVE_SIM_HZ,
             "energy": round(game["energy"]), "score": game["score"], "threats": len(game["open"]),
-            "slow": game["crash_at"] is not None}
+            "slow": game["crash_at"] is not None, "see": game.get("see")}
 
 
 def settle_attacks():
@@ -210,8 +226,9 @@ async def sim_loop():
         if game["crash_at"] is None:
             game["decide_in"] -= 1
             if game["decide_in"] <= 0:
+                obs = look()
                 if game["mode"] == "POLICY":
-                    action, _ = model.predict(u.observation_type.observe(), deterministic=True)
+                    action, _ = model.predict(obs, deterministic=True)
                     drive(int(action), record=False)
                 else:
                     drive(1, record=True)  # no key pressed this beat: the guardian chose to hold course

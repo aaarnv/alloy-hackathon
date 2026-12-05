@@ -17,6 +17,7 @@ uv venv -p 3.12 .venv && uv pip install -p .venv/bin/python highway-env stable-b
 - **Gremlin.** Click the road ahead to drop a cone (a ghost cone shows where it lands). Press **B** to brake-check the car ahead. Press **C** to make a car cut in. Attacks cost energy: cone 30, brake check 45, cut-in 60. Energy starts at 60, fills at 9 per second and stops at 100.
 - **Guardian.** Press **T** (or any steering key) to take the wheel. **A / D** or the arrow keys change lane. **W / S** speed up or slow down. **H** hands the wheel back. Survive to the end of the 30 s run to save the rescue.
 - **Score.** Each attack gets a verdict. BROKEN: the policy crashed, the gremlin scores. DODGED: the policy still drives 5 s later (or passed the cone), the driver scores. SAVED: the same, with a guardian at the wheel, the guardian scores. WRECKED: the guardian crashed, nobody scores.
+- **What the policy sees.** The panel at the bottom right shows the policy's real input at each decision: its own car and the 4 nearest objects, as positions and speeds. Solid shapes are in the observation. Outlines exist in the sim but the policy cannot see them. The bars show the policy's Q-value for each of its 5 actions, scaled between the lowest and the highest. While a guardian drives, the panel shows what the policy would choose.
 - **R** restarts the run at once and saves nothing. **M** turns sound off.
 
 ## What is real
