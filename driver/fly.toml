@@ -4,9 +4,9 @@ primary_region = "syd"
 [build]
 
 [env]
-  MAX_PRIVATE = "4"
+  MAX_PRIVATE = "8"
 
-# Elastic: each machine holds up to 4 private games. Past the soft limit Fly's proxy sends new visitors to
+# Elastic: each machine holds up to 8 private games (about 8% of one vCPU each, measured). Past the soft limit Fly's proxy sends new visitors to
 # another machine and starts a stopped one. Idle machines stop. The pool size is `fly scale count <n>`.
 [http_service]
   internal_port = 8790
@@ -16,7 +16,7 @@ primary_region = "syd"
   min_machines_running = 1
   [http_service.concurrency]
     type = "connections"
-    soft_limit = 4
+    soft_limit = 8
     hard_limit = 60
 
 [[vm]]
